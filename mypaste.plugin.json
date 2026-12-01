@@ -3,7 +3,7 @@
   "kind": "ui",
   "id": "com.mypaste.translate",
   "name": "翻译对照",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "description": "把一条外文条目排成沉浸式对照：一行原文、一行译文交替排布；点单词弹出释义卡片，点「编辑」可在左右两栏改原文。服务在顶部切换：Google（translate.googleapis.com）、MyMemory（api.mymemory.translated.net）、Bilibili、DeepSeek（api.deepseek.com）、OpenAI 与 Claude 兼容；音标与词性从有道词典（dict.youdao.com）补齐。设置 › 翻译对照打开页面，也可粘贴文字；剪切坞里按 Cmd+2 直接打开独立页面。原文只按段发往所选服务，结果只留在本页。",
   "capabilities": [
     "entity.read",

@@ -248,7 +248,7 @@ class TranslateManifestTests(unittest.TestCase):
             self.assertEqual(settings[key]["type"], "string")
             self.assertIn("https", settings[key]["description"])
         self.assertIn("network.outbound", self.manifest["capabilities"])
-        self.assertEqual(self.manifest["version"], "1.7.2")
+        self.assertEqual(self.manifest["version"], "1.7.3")
 
     def test_the_page_is_also_a_settings_menu(self) -> None:
         # D-1234: the menu entry points at the same document, so one page is
@@ -313,6 +313,21 @@ class TranslatePageTests(unittest.TestCase):
             "provider-select", "model-select",
         ):
             self.assertIn(marker, document)
+
+    def test_the_head_fits_a_narrow_surface_window(self) -> None:
+        """The surface window opens at 980 and shrinks to 420. The document
+        name never wraps, so without an explicit column the body would size
+        itself to the name and push the action row past the frame; the name
+        therefore yields its width first, and below 900 it takes its own row."""
+        document = (ROOT / "preview.html").read_text(encoding="utf-8")
+        body = document[document.index("  body {"):document.index("  button, select, textarea")]
+        self.assertIn("grid-template-columns: minmax(0, 1fr);", body)
+        name = document[document.index("  .doc-id {"):document.index("  .doc-icon {")]
+        self.assertIn("flex: 1 1 auto;", name)
+        self.assertIn(".doc-actions { display: flex; flex: none;", document)
+        head = document[document.index("@media (max-width: 900px)"):document.index("@media (max-width: 760px)")]
+        self.assertIn(".doc-id { flex: 1 1 100%;", head)
+        self.assertIn(".doc-actions { flex: 1 1 auto;", head)
 
 
 @unittest.skipUnless(NODE and ESBUILD.exists(), "node and esbuild are needed")
