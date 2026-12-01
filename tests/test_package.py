@@ -197,6 +197,7 @@ class TranslateManifestTests(unittest.TestCase):
             "forms": ["text"],
             "role": "open",
             "chrome": "page",
+            "shortcut": "Ctrl+Alt+L",
         })
 
     def test_every_translation_host_is_declared(self) -> None:
@@ -247,26 +248,27 @@ class TranslateManifestTests(unittest.TestCase):
             self.assertEqual(settings[key]["type"], "string")
             self.assertIn("https", settings[key]["description"])
         self.assertIn("network.outbound", self.manifest["capabilities"])
-        self.assertEqual(self.manifest["version"], "1.7.0")
+        self.assertEqual(self.manifest["version"], "1.7.1")
 
     def test_the_page_is_also_a_settings_menu(self) -> None:
         # D-1234: the menu entry points at the same document, so one page is
-        # both the surface window and the settings tab. D-1255: the dock chord
-        # carries the selected entry only when the package reads entries.
+        # both the surface window and the settings tab. The dock chord belongs
+        # to the surface (D-1257): it opens the page that reads an entry, not
+        # the settings tab, so it is `surface.shortcut` and not a menu chord.
         menus = self.manifest["menus"]
         self.assertEqual(len(menus), 1)
         menu = menus[0]
         self.assertEqual(menu["id"], "translate.panel")
         self.assertEqual(menu["title"], "翻译对照")
         self.assertEqual(menu["entry"], self.manifest["surface"]["entry"])
-        self.assertEqual(menu["panelShortcut"], "Ctrl+Alt+L")
+        self.assertNotIn("panelShortcut", menu)
         self.assertGreaterEqual(menu["order"], 0)
         self.assertIn("entity.read", self.manifest["capabilities"])
 
         page = (ROOT / "preview.html").read_text(encoding="utf-8")
         self.assertLessEqual(len(page.encode("utf-8")), MAX_DOCUMENT_BYTES)
         self.assertIn('body[data-mode="menu"]', page)
-        for marker in ('id="source-band"', 'id="source-input"', 'id="copy-button"'):
+        for marker in ('id="source-pane"', 'id="source-input"', 'id="copy-button"'):
             self.assertIn(marker, page)
         self.assertIn('"menu"', page)
 

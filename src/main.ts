@@ -112,7 +112,8 @@ const blocksHost = one<HTMLDivElement>("#blocks");
 const emptyState = one<HTMLDivElement>("#empty");
 const progress = one<HTMLSpanElement>("#progress");
 const sourceHint = one<HTMLSpanElement>("#source-hint");
-const sourceBand = one<HTMLElement>("#source-band");
+const sourcePane = one<HTMLElement>("#source-pane");
+const resultLabel = one<HTMLElement>("#result-label");
 const sourceInput = one<HTMLTextAreaElement>("#source-input");
 const sourceCount = one<HTMLElement>("#source-count");
 const translateButton = one<HTMLButtonElement>("#translate-button");
@@ -490,9 +491,9 @@ function showEmpty(): void {
   const strong = document.createElement("strong");
   const detail = document.createElement("span");
   if (menuMode) {
-    strong.textContent = "粘贴或输入要翻译的文字";
+    strong.textContent = "译文会出现在这里";
     detail.textContent =
-      "在上方填入原文，点「翻译」或按 ⌘↩；也可以从剪切坞用面板快捷键带条目打开。";
+      "在左边粘贴或输入原文，点「翻译」或按 ⌘↩；也可以从剪切坞用面板快捷键带条目打开。";
   } else {
     strong.textContent = "这条条目没有可翻译的文字";
     detail.textContent = "翻译对照只打开文本条目；图片或文件条目不会出现在这里。";
@@ -1020,17 +1021,6 @@ function closeCard(): void {
   }
 }
 
-/** growSource keeps the band as tall as its text, up to a third of the window. */
-function growSource(): void {
-  sourceInput.style.height = "auto";
-  const max = Math.round(window.innerHeight * 0.3);
-  const full = sourceInput.scrollHeight;
-  sourceInput.style.height = `${Math.min(full, max)}px`;
-  // The band scrolls only once it has grown to its cap; below that the text
-  // fits and a scrollbar track would be a lie.
-  sourceInput.style.overflowY = full > max ? "auto" : "hidden";
-}
-
 function updateSourceCount(): void {
   const count = [...sourceInput.value.replace(/\s/g, "")].length;
   sourceCount.textContent = `${count} 字`;
@@ -1060,7 +1050,6 @@ translateButton.addEventListener("click", toggleTranslation);
 copyButton.addEventListener("click", copyTranslation);
 
 sourceInput.addEventListener("input", () => {
-  growSource();
   updateSourceCount();
   refreshButton();
 });
@@ -1173,10 +1162,10 @@ refreshControls();
 bridge.onMenu(() => {
   menuMode = true;
   document.body.dataset.mode = "menu";
-  sourceBand.hidden = false;
+  sourcePane.hidden = false;
+  resultLabel.hidden = false;
   setDocTitle("");
   updateSourceCount();
-  growSource();
   showEmpty();
   refreshControls();
   sourceInput.focus();
@@ -1186,7 +1175,6 @@ bridge.onItem(({ item }) => {
   if (menuMode) {
     sourceInput.value = item.text;
     updateSourceCount();
-    growSource();
   }
   renderText(item.text, item.title, true);
 });
