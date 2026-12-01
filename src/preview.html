@@ -75,8 +75,8 @@
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   /*
    * The workbench owns the middle row and never scrolls: the panes inside it
-   * do. The surface mount has one pane (the reading column); the menu mount
-   * splits it into 原文 and 译文.
+   * do. 预览 keeps one pane (the reading column); 编辑 splits it into 原文 and
+   * 译文.
    */
   .doc-head { grid-row: 1; }
   .workbench { grid-row: 2; }
@@ -224,7 +224,7 @@
     min-height: 0;
     overflow: hidden;
   }
-  body[data-mode="menu"] .workbench {
+  body[data-view="edit"] .workbench {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .source-pane {
@@ -235,7 +235,7 @@
     padding: 14px 18px 10px;
     border-right: 1px solid var(--line);
   }
-  body[data-mode="menu"] .source-pane { display: flex; }
+  body[data-view="edit"] .source-pane { display: flex; }
   .source-label {
     display: block;
     margin-bottom: 6px;
@@ -292,16 +292,14 @@
     max-width: 1120px;
     margin: 0 auto;
   }
-  /* The surface pairs each paragraph with its translation side by side; the
-     menu puts the source in its own left pane instead. */
+  /* 预览 is the immersive read: one line of source, its translation on the
+     line beneath, pair after pair. 编辑 moves the source into the left pane
+     and leaves the reading column to the translations. */
   .block {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 26px;
-    align-items: start;
+    display: block;
     margin: 0;
   }
-  body[data-mode="menu"] .block { display: block; }
+  body[data-view="edit"] .block .source { display: none; }
   .source {
     margin: 0;
     font-size: 16.5px;
@@ -319,7 +317,7 @@
   .word:hover { background: var(--hover); }
   .word[data-active="true"] { background: var(--hover); }
   .translation {
-    margin: 0;
+    margin: 8px 0 0;
     padding-left: 14px;
     border-left: 2px solid color-mix(in srgb, var(--accent) 34%, transparent);
     font-size: 15px;
@@ -329,6 +327,7 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  body[data-view="edit"] .translation { margin-top: 0; }
   .translation.pending { font-size: 12.5px; border-left-color: var(--line); }
   .translation.failed { font-size: 12.5px; border-left-color: var(--danger); color: var(--danger); }
   .retry {
@@ -373,9 +372,9 @@
     background: var(--bg);
   }
   .result-label[hidden] { display: none; }
+  body:not([data-view="edit"]) .result-label { display: none; }
   body[data-mode="menu"] .reader::-webkit-scrollbar { display: none; }
   body[data-mode="menu"] .blocks { max-width: none; gap: 20px; }
-  body[data-mode="menu"] .block .source { display: none; }
 
   /* ---- status line: the hint at the left, the count at the right ---- */
   .statusbar {
@@ -564,18 +563,17 @@
     .doc-kicker { display: none; }
     .doc-actions { flex: 1; justify-content: flex-end; }
     .doc-text { display: none; }
+    .view-toggle { display: inline-flex; }
     .cluster { flex: 1 1 auto; min-width: 0; }
     .slot { flex: 1 1 0; min-width: 0; }
     .slot select { width: 100%; max-width: none; padding-right: 20px; }
-    body[data-mode="menu"] .workbench {
+    body[data-view="edit"] .workbench {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(120px, 0.42fr) minmax(0, 1fr);
     }
     .source-pane { padding: 10px 12px 8px; border-right: 0; border-bottom: 1px solid var(--line); }
-    body[data-mode="menu"] .reader { padding: 12px 12px 24px; }
+    body[data-view="edit"] .reader { padding: 12px 12px 24px; }
     .reader { padding: 16px 12px 40px; }
-    .block { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-    .translation { margin-top: 0; }
     .statusbar { padding: 0 12px; }
     .hint { display: none; }
   }
@@ -614,6 +612,8 @@
           <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.25L8 9.75l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
       </div>
+      <button id="view-button" class="doc-text view-toggle" type="button"
+              title="编辑原文，左右对照">编辑</button>
       <button id="copy-button" class="doc-text" type="button" disabled>复制译文</button>
       <button id="translate-button" class="primary" type="button">翻译</button>
       <span class="doc-sep" aria-hidden="true"></span>
@@ -627,7 +627,7 @@
     </div>
   </header>
   <div class="workbench">
-    <section id="source-pane" class="source-pane" hidden>
+    <section id="source-pane" class="source-pane">
       <label class="source-label" for="source-input">原文</label>
       <textarea id="source-input" spellcheck="false"
                 placeholder="粘贴或输入要翻译的文字…"></textarea>
@@ -637,7 +637,7 @@
       </div>
     </section>
     <main id="reader" class="reader" tabindex="0">
-      <span id="result-label" class="source-label result-label" hidden>译文</span>
+      <span id="result-label" class="source-label result-label">译文</span>
       <div id="empty" class="empty" hidden></div>
       <div id="blocks" class="blocks"></div>
     </main>

@@ -197,7 +197,7 @@ class TranslateManifestTests(unittest.TestCase):
             "forms": ["text"],
             "role": "open",
             "chrome": "page",
-            "shortcut": "Ctrl+Alt+L",
+            "shortcut": "Cmd+2",
         })
 
     def test_every_translation_host_is_declared(self) -> None:
@@ -248,7 +248,7 @@ class TranslateManifestTests(unittest.TestCase):
             self.assertEqual(settings[key]["type"], "string")
             self.assertIn("https", settings[key]["description"])
         self.assertIn("network.outbound", self.manifest["capabilities"])
-        self.assertEqual(self.manifest["version"], "1.7.1")
+        self.assertEqual(self.manifest["version"], "1.7.2")
 
     def test_the_page_is_also_a_settings_menu(self) -> None:
         # D-1234: the menu entry points at the same document, so one page is
@@ -268,7 +268,11 @@ class TranslateManifestTests(unittest.TestCase):
         page = (ROOT / "preview.html").read_text(encoding="utf-8")
         self.assertLessEqual(len(page.encode("utf-8")), MAX_DOCUMENT_BYTES)
         self.assertIn('body[data-mode="menu"]', page)
-        for marker in ('id="source-pane"', 'id="source-input"', 'id="copy-button"'):
+        self.assertIn('body[data-view="edit"]', page)
+        for marker in (
+            'id="source-pane"', 'id="source-input"', 'id="copy-button"',
+            'id="view-button"',
+        ):
             self.assertIn(marker, page)
         self.assertIn('"menu"', page)
 

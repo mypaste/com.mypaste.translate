@@ -8,10 +8,14 @@
  * paragraphs start, and the rest queue as they scroll into view. At most three
  * requests run at once through this package's own runtime.
  *
+ * Opening with an entry lands in 预览: one immersive column, a line of source
+ * and its translation beneath it, pair after pair. 「编辑」 splits the window
+ * into 原文 on the left and 译文 on the right; 「预览」 draws whatever was typed
+ * there and returns to the immersive read.
+ *
  * The same document is the package's first-level menu (D-1234): that mount has
- * no entry, so the reader pastes or types the source into the band above the
- * reading column and one click translates it. A dock chord (D-1255) opens the
- * same window with the selected entry already in that band.
+ * no entry, so it opens in 编辑 with the reader's own text. The dock chord
+ * (Cmd+2) opens the independent surface window with the selected entry.
  *
  * Every word of the original is clickable. A click asks the runtime for a
  * dictionary card — phonetic, part of speech, common senses — and shows it next
@@ -112,10 +116,9 @@ const blocksHost = one<HTMLDivElement>("#blocks");
 const emptyState = one<HTMLDivElement>("#empty");
 const progress = one<HTMLSpanElement>("#progress");
 const sourceHint = one<HTMLSpanElement>("#source-hint");
-const sourcePane = one<HTMLElement>("#source-pane");
-const resultLabel = one<HTMLElement>("#result-label");
 const sourceInput = one<HTMLTextAreaElement>("#source-input");
 const sourceCount = one<HTMLElement>("#source-count");
+const viewButton = one<HTMLButtonElement>("#view-button");
 const translateButton = one<HTMLButtonElement>("#translate-button");
 const copyButton = one<HTMLButtonElement>("#copy-button");
 const providerSelect = one<HTMLSelectElement>("#provider-select");
@@ -140,6 +143,8 @@ const blockByNode = new Map<Element, ReadingBlock>();
 let activeWord: HTMLElement | null = null;
 /** True once the host mounted this page as a menu page (D-1234). */
 let menuMode = false;
+/** 预览 is the immersive read; 编辑 gives 原文 its own editable pane. */
+let pageView: "preview" | "edit" = "preview";
 /** The text the drawn blocks were built from; the band may hold newer text. */
 let renderedSource = "";
 
@@ -211,9 +216,9 @@ function setProgress(text: string): void {
   progress.textContent = text;
 }
 
-/** True while the band holds text the reading column has not drawn yet. */
+/** True while the 编辑 pane holds text the reading column has not drawn yet. */
 function sourcePending(): boolean {
-  return menuMode && sourceInput.value.trim() !== "" &&
+  return pageView === "edit" && sourceInput.value.trim() !== "" &&
     sourceInput.value !== renderedSource;
 }
 
@@ -486,17 +491,50 @@ function setDocTitle(name: string): void {
   document.title = title !== "" ? `${title} — 翻译对照` : "翻译对照";
 }
 
+/** The entry's name, or "" when the page is its own document. */
+function currentTitle(): string {
+  const text = docTitle.textContent ?? "";
+  return text === "翻译对照" ? "" : text;
+}
+
+/**
+ * applyView switches between 预览 and 编辑. Entering 编辑 fills the pane from
+ * the text the column was built from; leaving it draws whatever was typed
+ * there and translates it, so the two views never disagree.
+ */
+function applyView(view: "preview" | "edit"): void {
+  const carry = view === "preview" && sourcePending();
+  pageView = view;
+  document.body.dataset.view = view;
+  viewButton.textContent = view === "edit" ? "预览" : "编辑";
+  viewButton.title = view === "edit" ? "回到沉浸式预览" : "编辑原文，左右对照";
+  if (view === "edit") {
+    if (sourceInput.value.trim() === "" && renderedSource !== "") {
+      sourceInput.value = renderedSource;
+    }
+    updateSourceCount();
+    sourceInput.focus();
+  } else {
+    sourceInput.blur();
+    if (carry) renderText(sourceInput.value, currentTitle(), true);
+  }
+  // The empty state's copy names what the view is for; keep it in step.
+  if (!emptyState.hidden) showEmpty();
+  refreshControls();
+}
+
 function showEmpty(): void {
   emptyState.replaceChildren();
   const strong = document.createElement("strong");
   const detail = document.createElement("span");
-  if (menuMode) {
+  if (pageView === "edit") {
     strong.textContent = "译文会出现在这里";
     detail.textContent =
-      "在左边粘贴或输入原文，点「翻译」或按 ⌘↩；也可以从剪切坞用面板快捷键带条目打开。";
+      "在左边粘贴或输入原文，点「翻译」或按 ⌘↩；也可以从剪切坞按 Cmd+2 带条目打开预览。";
   } else {
     strong.textContent = "这条条目没有可翻译的文字";
-    detail.textContent = "翻译对照只打开文本条目；图片或文件条目不会出现在这里。";
+    detail.textContent =
+      "翻译对照只打开文本条目；图片或文件条目不会出现在这里。点「编辑」可以自己粘贴一段原文。";
   }
   emptyState.append(strong, detail);
   emptyState.hidden = false;
@@ -590,7 +628,7 @@ function toggleTranslation(): void {
   // The menu band may hold text the column has not drawn yet; one click draws
   // it and starts, so the button means the same thing in both mounts.
   if (sourcePending()) {
-    renderText(sourceInput.value, "", true);
+    renderText(sourceInput.value, currentTitle(), true);
     return;
   }
   if (state.blocks.length === 0) return;
@@ -1048,6 +1086,9 @@ function copyTranslation(): void {
 
 translateButton.addEventListener("click", toggleTranslation);
 copyButton.addEventListener("click", copyTranslation);
+viewButton.addEventListener("click", () => {
+  applyView(pageView === "edit" ? "preview" : "edit");
+});
 
 sourceInput.addEventListener("input", () => {
   updateSourceCount();
@@ -1155,20 +1196,17 @@ document.addEventListener("keydown", (event) => {
 window.addEventListener("pagehide", stopSpeaking);
 
 buildTargetOptions();
-refreshControls();
+applyView("preview");
 
 // The menu notice comes before an item; it names the mount and gives the
 // reader their own text to work from. The dock chord's item follows at once.
 bridge.onMenu(() => {
   menuMode = true;
   document.body.dataset.mode = "menu";
-  sourcePane.hidden = false;
-  resultLabel.hidden = false;
   setDocTitle("");
-  updateSourceCount();
+  applyView("edit");
   showEmpty();
   refreshControls();
-  sourceInput.focus();
 });
 
 bridge.onItem(({ item }) => {
@@ -1177,6 +1215,8 @@ bridge.onItem(({ item }) => {
     updateSourceCount();
   }
   renderText(item.text, item.title, true);
+  // An entry that arrived on its own opens the immersive read (Cmd+2).
+  if (pageView !== "preview") applyView("preview");
 });
 
 void loadSettings();
