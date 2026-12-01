@@ -197,7 +197,6 @@ class TranslateManifestTests(unittest.TestCase):
             "forms": ["text"],
             "role": "open",
             "chrome": "page",
-            "shortcut": "Cmd+2",
         })
 
     def test_every_translation_host_is_declared(self) -> None:
@@ -248,20 +247,24 @@ class TranslateManifestTests(unittest.TestCase):
             self.assertEqual(settings[key]["type"], "string")
             self.assertIn("https", settings[key]["description"])
         self.assertIn("network.outbound", self.manifest["capabilities"])
-        self.assertEqual(self.manifest["version"], "1.7.3")
+        self.assertEqual(self.manifest["version"], "1.7.5")
 
     def test_the_page_is_also_a_settings_menu(self) -> None:
-        # D-1234: the menu entry points at the same document, so one page is
-        # both the surface window and the settings tab. The dock chord belongs
-        # to the surface (D-1257): it opens the page that reads an entry, not
-        # the settings tab, so it is `surface.shortcut` and not a menu chord.
+        # D-1234, D-1232: the menu entry points at the same document, so one
+        # page is both the extension window and the settings tab. The dock
+        # chord belongs to that window, not to the surface: `panelShortcut`
+        # opens the menu window and carries the selected entry, and the page
+        # then fills 原文 and lands in 预览. The surface declares no chord, so
+        # the dock and the keyboard settings keep exactly one Cmd+2 row.
         menus = self.manifest["menus"]
         self.assertEqual(len(menus), 1)
         menu = menus[0]
         self.assertEqual(menu["id"], "translate.panel")
         self.assertEqual(menu["title"], "翻译对照")
         self.assertEqual(menu["entry"], self.manifest["surface"]["entry"])
-        self.assertNotIn("panelShortcut", menu)
+        self.assertEqual(menu["panelShortcut"], "Cmd+2")
+        self.assertTrue(menu.get("launcher"), "⌘K offers the page with no entry (D-1267)")
+        self.assertNotIn("shortcut", self.manifest["surface"])
         self.assertGreaterEqual(menu["order"], 0)
         self.assertIn("entity.read", self.manifest["capabilities"])
 
@@ -313,6 +316,24 @@ class TranslatePageTests(unittest.TestCase):
             "provider-select", "model-select",
         ):
             self.assertIn(marker, document)
+
+    def test_the_reading_column_is_measured(self) -> None:
+        """预览 reads as pairs, not as one stretched line: the column keeps a
+        readable measure in a window of any width, the translation shares the
+        source's left edge (its rail hangs in the margin), and the pair reads
+        tighter inside than between pairs."""
+        document = (ROOT / "preview.html").read_text(encoding="utf-8")
+        blocks = document[document.index("  .blocks {"):document.index("  /* 预览 is the immersive read")]
+        self.assertIn("max-width: 640px;", blocks)
+        self.assertIn("gap: 30px;", blocks)
+        translation = document[document.index("  .translation {"):document.index("  body[data-view=\"edit\"] .translation {")]
+        self.assertNotIn("padding-left", translation)
+        self.assertNotIn("border-left", translation)
+        self.assertIn("margin: 10px 0 0;", translation)
+        self.assertIn("left: -16px;", document)
+        # The menu window used to stretch the column to its full width; the
+        # measured column is the one owner in both mounts.
+        self.assertNotIn('body[data-mode="menu"] .blocks', document)
 
     def test_the_head_fits_a_narrow_surface_window(self) -> None:
         """The surface window opens at 980 and shrinks to 420. The document

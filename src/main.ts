@@ -13,9 +13,10 @@
  * into 原文 on the left and 译文 on the right; 「预览」 draws whatever was typed
  * there and returns to the immersive read.
  *
- * The same document is the package's first-level menu (D-1234): that mount has
- * no entry, so it opens in 编辑 with the reader's own text. The dock chord
- * (Cmd+2) opens the independent surface window with the selected entry.
+ * The same document is the package's first-level menu (D-1234), and that menu
+ * is what `Cmd+2` opens (D-1232): from the dock the chord brings the selected
+ * entry along, so the package's own window comes up with it in 预览; opened
+ * from settings it has no entry and starts in 编辑 with the reader's own text.
  *
  * Every word of the original is clickable. A click asks the runtime for a
  * dictionary card — phonetic, part of speech, common senses — and shows it next
