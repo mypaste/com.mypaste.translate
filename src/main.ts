@@ -8,12 +8,17 @@
  * paragraphs start, and the rest queue as they scroll into view. At most three
  * requests run at once through this package's own runtime.
  *
+ * The same document is the package's first-level menu (D-1234): that mount has
+ * no entry, so the reader pastes or types the source into the band above the
+ * reading column and one click translates it. A dock chord (D-1255) opens the
+ * same window with the selected entry already in that band.
+ *
  * Every word of the original is clickable. A click asks the runtime for a
  * dictionary card — phonetic, part of speech, common senses — and shows it next
  * to the word. Nothing the host sends is ever inserted as HTML.
  */
 
-import { connectSurface, type InvokeResult, type SurfaceDelivery } from "./bridge";
+import { connectSurface, type InvokeResult } from "./bridge";
 import {
   WORD_WRAP_LIMIT,
   cardText,
@@ -106,11 +111,12 @@ const docTitle = one<HTMLHeadingElement>("#doc-title");
 const blocksHost = one<HTMLDivElement>("#blocks");
 const emptyState = one<HTMLDivElement>("#empty");
 const progress = one<HTMLSpanElement>("#progress");
-const docStatus = one<HTMLElement>(".doc-status");
-const rail = one<HTMLElement>("#rail");
-const progressFill = one<HTMLElement>("#progress-fill");
 const sourceHint = one<HTMLSpanElement>("#source-hint");
+const sourceBand = one<HTMLElement>("#source-band");
+const sourceInput = one<HTMLTextAreaElement>("#source-input");
+const sourceCount = one<HTMLElement>("#source-count");
 const translateButton = one<HTMLButtonElement>("#translate-button");
+const copyButton = one<HTMLButtonElement>("#copy-button");
 const providerSelect = one<HTMLSelectElement>("#provider-select");
 const providerField = one<HTMLElement>("#provider-field");
 const modelSelect = one<HTMLSelectElement>("#model-select");
@@ -131,6 +137,10 @@ const cardClose = one<HTMLButtonElement>("#card-close");
 
 const blockByNode = new Map<Element, ReadingBlock>();
 let activeWord: HTMLElement | null = null;
+/** True once the host mounted this page as a menu page (D-1234). */
+let menuMode = false;
+/** The text the drawn blocks were built from; the band may hold newer text. */
+let renderedSource = "";
 
 const LANGUAGE_LABELS: Record<string, string> = {
   auto: "自动",
@@ -198,17 +208,19 @@ function refreshHint(): void {
 
 function setProgress(text: string): void {
   progress.textContent = text;
-  // The sheet carries one status line under its title; an empty one collapses
-  // so the heading rule never floats above a blank gap.
-  docStatus.hidden = text === "";
+}
+
+/** True while the band holds text the reading column has not drawn yet. */
+function sourcePending(): boolean {
+  return menuMode && sourceInput.value.trim() !== "" &&
+    sourceInput.value !== renderedSource;
 }
 
 function refreshProgress(): void {
+  copyButton.disabled = !state.blocks.some((block) => block.status === "done");
   const total = state.blocks.length;
   if (total === 0) {
     setProgress("");
-    rail.dataset.active = "false";
-    progressFill.style.width = "0";
     return;
   }
   let done = 0;
@@ -217,11 +229,6 @@ function refreshProgress(): void {
     if (block.status === "done") done += 1;
     else if (block.status === "error") failed += 1;
   }
-  // The hairline under the header answers "how far in" at a glance while the
-  // work is running; the sentence beside it still carries the exact count, and
-  // an idle page keeps the line out of the way.
-  rail.dataset.active = state.translating ? "true" : "false";
-  progressFill.style.width = `${Math.round((done / total) * 100)}%`;
   if (state.translating) {
     setProgress(`正在翻译 ${done}/${total} 段`);
     return;
@@ -239,13 +246,18 @@ function refreshProgress(): void {
 
 function refreshButton(): void {
   const total = state.blocks.length;
-  translateButton.disabled = total === 0;
+  const pending = sourcePending();
+  translateButton.disabled = total === 0 && !pending;
   if (state.translating) {
     translateButton.textContent = "停止";
     translateButton.classList.add("is-running");
     return;
   }
   translateButton.classList.remove("is-running");
+  if (pending) {
+    translateButton.textContent = "翻译";
+    return;
+  }
   if (total > 0 && state.blocks.every((block) => block.status === "done")) {
     translateButton.textContent = "重译";
     return;
@@ -466,12 +478,25 @@ const observer = new IntersectionObserver(
   { root: reader, rootMargin: "600px 0px 0px 0px" },
 );
 
+/** setDocTitle names the entry, or the page when the menu mount has none. */
+function setDocTitle(name: string): void {
+  const title = name.trim();
+  docTitle.textContent = title !== "" ? title : "翻译对照";
+  document.title = title !== "" ? `${title} — 翻译对照` : "翻译对照";
+}
+
 function showEmpty(): void {
   emptyState.replaceChildren();
   const strong = document.createElement("strong");
-  strong.textContent = "这条条目没有可翻译的文字";
   const detail = document.createElement("span");
-  detail.textContent = "翻译对照只打开文本条目；图片或文件条目不会出现在这里。";
+  if (menuMode) {
+    strong.textContent = "粘贴或输入要翻译的文字";
+    detail.textContent =
+      "在上方填入原文，点「翻译」或按 ⌘↩；也可以从剪切坞用面板快捷键带条目打开。";
+  } else {
+    strong.textContent = "这条条目没有可翻译的文字";
+    detail.textContent = "翻译对照只打开文本条目；图片或文件条目不会出现在这里。";
+  }
   emptyState.append(strong, detail);
   emptyState.hidden = false;
 }
@@ -521,12 +546,14 @@ function renderBlocks(blocks: Block[]): void {
   }
 }
 
-function renderItem(delivery: SurfaceDelivery): void {
-  const item = delivery.item;
+/**
+ * renderText draws one text into the reading column. `auto` is the opening
+ * gesture: an entry that arrived on its own (surface or dock chord) starts
+ * translating at once, while text the reader just typed waits for the click.
+ */
+function renderText(text: string, title: string, auto: boolean): void {
   closeCard();
-  const title = item.title.trim();
-  docTitle.textContent = title !== "" ? title : "翻译对照";
-  document.title = `${docTitle.textContent} — 翻译对照`;
+  setDocTitle(title);
 
   state.epoch += 1;
   state.cache.clear();
@@ -535,9 +562,10 @@ function renderItem(delivery: SurfaceDelivery): void {
   state.translating = false;
   state.detectedSource = "";
   state.detectedTarget = "";
+  renderedSource = text;
 
-  autoPending = true;
-  const blocks = splitBlocks(item.text);
+  autoPending = auto;
+  const blocks = splitBlocks(text);
   if (blocks.length === 0) {
     observer.disconnect();
     blockByNode.clear();
@@ -556,6 +584,12 @@ function renderItem(delivery: SurfaceDelivery): void {
 function toggleTranslation(): void {
   if (state.translating) {
     stopTranslating();
+    return;
+  }
+  // The menu band may hold text the column has not drawn yet; one click draws
+  // it and starts, so the button means the same thing in both mounts.
+  if (sourcePending()) {
+    renderText(sourceInput.value, "", true);
     return;
   }
   if (state.blocks.length === 0) return;
@@ -986,7 +1020,57 @@ function closeCard(): void {
   }
 }
 
+/** growSource keeps the band as tall as its text, up to a third of the window. */
+function growSource(): void {
+  sourceInput.style.height = "auto";
+  const max = Math.round(window.innerHeight * 0.3);
+  const full = sourceInput.scrollHeight;
+  sourceInput.style.height = `${Math.min(full, max)}px`;
+  // The band scrolls only once it has grown to its cap; below that the text
+  // fits and a scrollbar track would be a lie.
+  sourceInput.style.overflowY = full > max ? "auto" : "hidden";
+}
+
+function updateSourceCount(): void {
+  const count = [...sourceInput.value.replace(/\s/g, "")].length;
+  sourceCount.textContent = `${count} 字`;
+}
+
+/**
+ * copyTranslation writes the bilingual pairs, original then translation, one
+ * paragraph apart. A menu page's copy is also its only record (D-1234); the
+ * host names it after the menu.
+ */
+function copyTranslation(): void {
+  const parts: string[] = [];
+  for (const block of state.blocks) {
+    if (block.status !== "done") continue;
+    parts.push(`${block.source.text}\n${block.translation.textContent ?? ""}`);
+  }
+  if (parts.length === 0) return;
+  void bridge.copy(parts.join("\n\n")).then((result) => {
+    copyButton.textContent = result.ok ? "已复制" : "复制失败";
+    window.setTimeout(() => {
+      copyButton.textContent = "复制译文";
+    }, 1400);
+  });
+}
+
 translateButton.addEventListener("click", toggleTranslation);
+copyButton.addEventListener("click", copyTranslation);
+
+sourceInput.addEventListener("input", () => {
+  growSource();
+  updateSourceCount();
+  refreshButton();
+});
+
+// ⌘↩ / Ctrl+↩ is the band's own "start"; Enter alone keeps the reader's line.
+sourceInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+  event.preventDefault();
+  if (!state.translating) toggleTranslation();
+});
 
 targetSelect.addEventListener("change", () => {
   changeTarget(targetSelect.value);
@@ -1057,12 +1141,17 @@ document.addEventListener("pointerdown", (event) => {
   closeCard();
 });
 
-// Escape walks out one level at a time: the card first, then the page itself.
-// A focused select keeps its own Escape (the browser closes its menu).
+// Escape walks out one level at a time: the band's focus, the card, then the
+// page itself. A focused select keeps its own Escape (the browser closes its
+// menu).
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented) return;
   if (document.activeElement instanceof HTMLSelectElement) {
     document.activeElement.blur();
+    return;
+  }
+  if (document.activeElement === sourceInput) {
+    sourceInput.blur();
     return;
   }
   event.preventDefault();
@@ -1078,5 +1167,28 @@ window.addEventListener("pagehide", stopSpeaking);
 
 buildTargetOptions();
 refreshControls();
-bridge.onItem(renderItem);
+
+// The menu notice comes before an item; it names the mount and gives the
+// reader their own text to work from. The dock chord's item follows at once.
+bridge.onMenu(() => {
+  menuMode = true;
+  document.body.dataset.mode = "menu";
+  sourceBand.hidden = false;
+  setDocTitle("");
+  updateSourceCount();
+  growSource();
+  showEmpty();
+  refreshControls();
+  sourceInput.focus();
+});
+
+bridge.onItem(({ item }) => {
+  if (menuMode) {
+    sourceInput.value = item.text;
+    updateSourceCount();
+    growSource();
+  }
+  renderText(item.text, item.title, true);
+});
+
 void loadSettings();

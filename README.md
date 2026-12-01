@@ -1,8 +1,10 @@
 # 翻译对照
 
-MyPaste extension `com.mypaste.translate` (version `1.6.0`).
+MyPaste extension `com.mypaste.translate` (version `1.7.0`).
 
 把一条外文条目排成对照阅读：每段原文下方给出译文，保留段落与换行；点任意单词弹出卡片，含英文/美式音标、词性与常用义，卡片可以朗读单词（系统语音，不联网）。翻译服务在页面顶部切换：**Bilibili Index-Translate**（中英日互译，可选 Index-Nailong 9B / 2B 模型，默认）、**Google 翻译**（支持的语言最多）、**MyMemory**（无需密钥，每天有免费额度）、**DeepSeek**（`deepseek-chat` / `deepseek-reasoner`），以及**OpenAI 兼容**与 **Claude 兼容**服务——后两者的地址与模型就是你填的那一份，可以是官方接口，也可以是任何兼容实现。英文单词的音标与词性来自有道词典的免费接口，不论用哪个服务翻译都会补齐。密钥都由宿主保管：在 MyPaste 的「设置 › 扩展 › 翻译对照」里填写或清除，扩展运行时与页面都拿不到明文，只会由宿主在发往对应地址的请求上补一个头（OpenAI 兼容与 DeepSeek 用 `Authorization: Bearer`，Claude 兼容用 `x-api-key`）；未填写地址或密钥时该服务会直接给出可操作的提示，不会返回空译文。打开页面即自动开始翻译，读到哪里译到哪里；换服务或改目标语言会直接重译，不用再点一次。只把当前段落发往所选服务；原文与译文都不保存，也不改写原条目。按 `Esc` 先关卡片，再关页面。服务、模型与目标语言收在标题右侧的一条选项里，不再占一行工具栏；条目的标题写进正文纸面开头的文档头，工具栏只剩返回与选项，翻译进行时标题下有一条细线标示进度。
+
+同一个页面也是设置里的一级菜单「翻译对照」（`menus[]`，D-1234）：没有条目可读时，文档头下方出现一条原文输入区，粘贴或输入文字后点「翻译」或按 `⌘↩` 就开始；从那里复制译文会记成一条新的剪贴板条目。剪切坞里选中条目后按 `Ctrl+Alt+L`（面板快捷键，D-1255）会直接打开这个独立窗口，并把该条目带进原文区自动开译。页面的文档头、正文纸面与状态行按高亮对比扩展的版式排布：文档名带强调条、选项聚成一条、底部一行状态。
 
 This repository is the independent home of the extension; it started as commit `cd9f491` in the former `zhanghuid/mypaste-code-extensions` monorepo. The published `.mypaste-plugin` archives and marketplace index live in [`mypaste-extensions-catalog`](https://github.com/mypaste/mypaste-extensions-catalog).
 
