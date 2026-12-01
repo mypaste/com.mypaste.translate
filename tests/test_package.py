@@ -33,9 +33,9 @@ import { pathToFileURL } from "node:url";
 
 const work = process.argv[2];
 const {
-  WORD_WRAP_LIMIT, isTarget, lookupable, splitBlocks, tokenize,
-  tokenizeFallback, parseParagraph, parseWord, parseSettingsAnswer,
-  targetLabel, partLabel, cardText,
+  WORD_WRAP_LIMIT, glossaryTerms, isTarget, keywordCandidates, lookupable,
+  splitBlocks, tokenize, tokenizeFallback, parseParagraph, parseWord,
+  parseSettingsAnswer, targetLabel, partLabel, cardText,
 } = await import(pathToFileURL(path.join(work, "text.mjs")).href);
 
 // -- paragraphs keep the entry's own rhythm --------------------------------
@@ -62,6 +62,33 @@ assert.deepEqual(
   fallback.filter((span) => span.word).map((span) => span.text),
   ["Hello", "世", "界"],
 );
+
+// -- the margin's batch: the entry's own key words, drawn at random ---------
+const passage =
+  "The reader moves through the text. The glossary names the words the text " +
+  "leans on, and the words it names are the ones the reader meets again.";
+const candidates = keywordCandidates(passage);
+assert.ok(candidates.includes("reader"));
+assert.ok(candidates.includes("text"));
+assert.ok(candidates.includes("glossary"));
+for (const stop of ["the", "and", "are", "through", "again"]) {
+  assert.equal(candidates.includes(stop), false, `${stop} is a stop word`);
+}
+// Repeats outrank single uses; a tie falls to the longer word, then the alphabet.
+assert.deepEqual(
+  keywordCandidates("Alpha beta alpha gamma alpha beta delta").slice(0, 3),
+  ["Alpha", "beta", "delta"],
+);
+// A draw is a random batch of the strongest words, never a repeat of one word.
+const drawn = glossaryTerms(passage, 3, () => 0);
+assert.equal(drawn.length, 3);
+assert.equal(new Set(drawn).size, 3);
+assert.ok(drawn.every((term) => candidates.includes(term)));
+assert.equal(glossaryTerms("cat dog", 7, () => 0).length, 2);
+// The dictionary takes English headwords only, so Han text leaves the margin
+// quiet rather than filling it with lookups that cannot answer.
+assert.deepEqual(glossaryTerms("这是一段中文原文，没有英文单词。", 5), []);
+assert.deepEqual(glossaryTerms("   ", 5), []);
 
 assert.equal(lookupable("Hello"), true);
 assert.equal(lookupable("don't"), true);
@@ -247,7 +274,7 @@ class TranslateManifestTests(unittest.TestCase):
             self.assertEqual(settings[key]["type"], "string")
             self.assertIn("https", settings[key]["description"])
         self.assertIn("network.outbound", self.manifest["capabilities"])
-        self.assertEqual(self.manifest["version"], "1.7.5")
+        self.assertEqual(self.manifest["version"], "1.7.6")
 
     def test_the_page_is_also_a_settings_menu(self) -> None:
         # D-1234, D-1232: the menu entry points at the same document, so one
@@ -334,6 +361,35 @@ class TranslatePageTests(unittest.TestCase):
         # The menu window used to stretch the column to its full width; the
         # measured column is the one owner in both mounts.
         self.assertNotIn('body[data-mode="menu"] .blocks', document)
+
+    def test_the_margin_carries_the_key_words(self) -> None:
+        """The column keeps its left edge and its measure; the space beside it
+        lists the entry's key words, so the margin explains the text instead
+        of sitting empty. The aside is 预览's alone and closes with the window."""
+        document = (ROOT / "preview.html").read_text(encoding="utf-8")
+        for marker in (
+            'id="glossary"', 'id="glossary-list"', 'id="glossary-more"', "重点词",
+        ):
+            self.assertIn(marker, document)
+        reader = document[
+            document.index('body:not([data-view="edit"]) .reader {'):
+            document.index('body:not([data-view="edit"]) .empty')
+        ]
+        self.assertIn("display: grid;", reader)
+        self.assertIn("grid-template-columns: minmax(0, 640px) minmax(0, 264px);", reader)
+        self.assertIn("justify-content: space-between;", reader)
+        blocks = document[
+            document.index("  .blocks {"):
+            document.index("  /* The glossary is the margin's one owner")
+        ]
+        self.assertIn("margin: 0;", blocks)
+        self.assertNotIn("margin: 0 auto;", blocks)
+        narrow = document[
+            document.index("@media (max-width: 900px)"):
+            document.index("@media (max-width: 760px)")
+        ]
+        self.assertIn("body:not([data-view=\"edit\"]) .reader { grid-template-columns: minmax(0, 1fr); }", narrow)
+        self.assertIn(".glossary { display: none; }", narrow)
 
     def test_the_head_fits_a_narrow_surface_window(self) -> None:
         """The surface window opens at 980 and shrinks to 420. The document

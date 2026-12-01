@@ -211,6 +211,75 @@ export function tokenizeFallback(text: string): WordSpan[] {
   return spans;
 }
 
+/**
+ * The glossary's stop list: the function words every sentence carries, so a
+ * list of them would teach the reader nothing. It is short on purpose — the
+ * page ranks the entry's own words rather than carrying a frequency
+ * dictionary — and only whole words match.
+ */
+const STOPWORDS = new Set([
+  "the", "and", "but", "for", "nor", "yet", "not", "you", "your", "yours",
+  "our", "ours", "their", "theirs", "his", "her", "hers", "its", "him", "she",
+  "they", "them", "this", "that", "these", "those", "there", "here", "where",
+  "when", "while", "what", "which", "who", "whom", "whose", "why", "how",
+  "are", "was", "were", "been", "being", "has", "have", "had", "does", "did",
+  "doing", "will", "would", "can", "could", "should", "shall", "may", "might",
+  "must", "than", "then", "too", "very", "just", "also", "into", "onto",
+  "over", "under", "about", "after", "before", "again", "once", "only",
+  "through", "between", "because", "against", "during", "without",
+  "some", "any", "all", "each", "every", "both", "few", "more", "most",
+  "other", "such", "own", "same", "with", "from", "out", "off", "per", "via",
+  "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+]);
+
+/** The dictionary the word card reads only takes English headwords. */
+const HEADWORD = /^[A-Za-z][A-Za-z'’-]*$/;
+
+/**
+ * keywordCandidates ranks the entry's own words: a word used twice outranks a
+ * word used once, a longer word outranks a shorter one, and a stop word never
+ * appears. Chinese and other scripts are left out because the dictionary
+ * behind the word card only takes English headwords.
+ */
+export function keywordCandidates(text: string): string[] {
+  const seen = new Map<string, { word: string; count: number }>();
+  for (const span of tokenize(text)) {
+    if (!span.word || !HEADWORD.test(span.text)) continue;
+    const key = span.text.toLowerCase();
+    if (key.length < 3 || key.length > 24 || STOPWORDS.has(key)) continue;
+    const hit = seen.get(key);
+    if (hit === undefined) seen.set(key, { word: span.text, count: 1 });
+    else hit.count += 1;
+  }
+  return [...seen.entries()]
+    .sort((a, b) =>
+      b[1].count - a[1].count ||
+      b[0].length - a[0].length ||
+      a[0].localeCompare(b[0]))
+    .map(([, hit]) => hit.word);
+}
+
+/**
+ * glossaryTerms draws a batch of the entry's key words. The draw is random
+ * among the strongest words rather than across the whole text, so a second
+ * batch still teaches; `random` is a parameter so the draw can be tested.
+ */
+export function glossaryTerms(
+  text: string,
+  count: number,
+  random: () => number = Math.random,
+): string[] {
+  const pool = keywordCandidates(text).slice(0, 40);
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    const first = pool[i] ?? "";
+    const second = pool[j] ?? "";
+    pool[i] = second;
+    pool[j] = first;
+  }
+  return pool.slice(0, Math.max(0, count));
+}
+
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null
     ? (value as Record<string, unknown>)

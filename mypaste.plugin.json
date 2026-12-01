@@ -3,8 +3,8 @@
   "kind": "ui",
   "id": "com.mypaste.translate",
   "name": "翻译对照",
-  "version": "1.7.5",
-  "description": "把一条外文条目排成沉浸式对照：一行原文、一行译文交替排布；点单词弹出释义卡片，点「编辑」可在左右两栏改原文。服务在顶部切换：Google（translate.googleapis.com）、MyMemory（api.mymemory.translated.net）、Bilibili、DeepSeek（api.deepseek.com）、OpenAI 与 Claude 兼容；音标与词性从有道词典（dict.youdao.com）补齐。设置 › 翻译对照打开页面或粘贴文字；剪切坞按 Cmd+2 打开本窗口并带入条目。原文只按段发往所选服务，结果只留在本页。",
+  "version": "1.7.6",
+  "description": "把一条外文条目排成沉浸式对照：一行原文、一行译文交替排布，右侧抽出重点词并给出释义；点单词弹出释义卡片，点「编辑」可在左右两栏改原文。服务在顶部切换：Google（translate.googleapis.com）、MyMemory（api.mymemory.translated.net）、Bilibili、DeepSeek（api.deepseek.com）、OpenAI 与 Claude 兼容；音标与词性从有道词典（dict.youdao.com）补齐。设置 › 翻译对照打开页面；剪切坞 Cmd+2 带入条目。原文只按段发往所选服务，结果只留在本页。",
   "capabilities": [
     "entity.read",
     "network.outbound",

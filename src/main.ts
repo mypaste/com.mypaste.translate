@@ -21,13 +21,19 @@
  * Every word of the original is clickable. A click asks the runtime for a
  * dictionary card — phonetic, part of speech, common senses — and shows it next
  * to the word. Nothing the host sends is ever inserted as HTML.
+ *
+ * The margin the measured column leaves over carries the entry's key words: a
+ * random batch of its strongest words with the dictionary's reading, so the
+ * space beside the text explains the text instead of sitting empty.
  */
 
 import { connectSurface, type InvokeResult } from "./bridge";
 import {
   WORD_WRAP_LIMIT,
   cardText,
+  glossaryTerms,
   isTarget,
+  keywordCandidates,
   lookupable,
   parseParagraph,
   parseSettingsAnswer,
@@ -51,6 +57,9 @@ const COMMANDS = {
 
 const CONCURRENCY = 3;
 const CARD_CACHE_LIMIT = 200;
+/** The glossary's batch, and how many lookups it may run at once. */
+const GLOSSARY_SIZE = 7;
+const GLOSSARY_CONCURRENCY = 2;
 
 type BlockStatus = "idle" | "loading" | "done" | "error";
 
@@ -114,6 +123,9 @@ function one<T extends Element>(selector: string): T {
 
 const docTitle = one<HTMLHeadingElement>("#doc-title");
 const blocksHost = one<HTMLDivElement>("#blocks");
+const glossary = one<HTMLElement>("#glossary");
+const glossaryList = one<HTMLDivElement>("#glossary-list");
+const glossaryMore = one<HTMLButtonElement>("#glossary-more");
 const emptyState = one<HTMLDivElement>("#empty");
 const progress = one<HTMLSpanElement>("#progress");
 const sourceHint = one<HTMLSpanElement>("#source-hint");
@@ -148,6 +160,11 @@ let menuMode = false;
 let pageView: "preview" | "edit" = "preview";
 /** The text the drawn blocks were built from; the band may hold newer text. */
 let renderedSource = "";
+/** Bumped whenever the glossary's rows stop applying (new text, new batch). */
+let glossaryEpoch = 0;
+/** The batch on show, and the text it was drawn from: 编辑 and back keeps it. */
+let glossaryBatch: string[] = [];
+let glossaryText = "";
 
 const LANGUAGE_LABELS: Record<string, string> = {
   auto: "自动",
@@ -519,6 +536,9 @@ function applyView(view: "preview" | "edit"): void {
     sourceInput.blur();
     if (carry) renderText(sourceInput.value, currentTitle(), true);
   }
+  // The margin belongs to 预览; entering 编辑 closes it, and a preview that
+  // did not just draw its text redraws the batch from what it already has.
+  if (!carry) refreshGlossary();
   // The empty state's copy names what the view is for; keep it in step.
   if (!emptyState.hidden) showEmpty();
   refreshControls();
@@ -619,6 +639,7 @@ function renderText(text: string, title: string, auto: boolean): void {
   refreshControls();
   reader.scrollTop = 0;
   maybeAutoStart();
+  refreshGlossary();
 }
 
 function toggleTranslation(): void {
@@ -671,6 +692,9 @@ function resetForService(): void {
   if (state.openTerm !== "") {
     closeCard();
   }
+  // The margin's readings follow the direction too: a new target means the
+  // rows are drawn again (from the cache when this direction already has it).
+  if (!glossary.hidden) refreshGlossary();
 }
 
 function changeTarget(value: string): void {
@@ -1000,31 +1024,50 @@ function rememberCard(key: string, word: WordCard): void {
   state.cards.set(key, word);
 }
 
+/** One headword's answer, or the runtime's reason it has none. */
+type WordAnswer = { word: WordCard } | { error: string };
+
+/**
+ * fetchWord asks the runtime for one headword and keeps the answer for the
+ * reader's next look. The word card shows the runtime's own message when the
+ * lookup fails; the glossary drops the row quietly and keeps reading.
+ */
+async function fetchWord(term: string): Promise<WordAnswer> {
+  const key = cacheKey(state.target, term);
+  const cached = state.cards.get(key);
+  if (cached !== undefined) return { word: cached };
+  const answer = await bridge.invoke(
+    PLUGIN_ID,
+    COMMANDS.word,
+    JSON.stringify({
+      word: term,
+      provider: state.provider,
+      model: state.model,
+      target: state.target,
+    }),
+  );
+  if (!answer.ok) return { error: answer.message ?? "查询失败" };
+  const word = parseWord(answer.output);
+  if (word === null) return { error: "查到的释义无法解析" };
+  rememberCard(key, word);
+  return { word };
+}
+
 async function lookupWord(term: string): Promise<void> {
   const target = state.target;
   const provider = state.provider;
   const model = state.model;
-  const answer = await bridge.invoke(
-    PLUGIN_ID,
-    COMMANDS.word,
-    JSON.stringify({ word: term, provider, model, target }),
-  );
+  const answer = await fetchWord(term);
   if (state.openTerm !== term || target !== state.target ||
     provider !== state.provider || model !== state.model) return;
-  if (!answer.ok) {
-    showCardFailure(answer.message ?? "查询失败");
+  if ("error" in answer) {
+    showCardFailure(answer.error);
     return;
   }
-  const word = parseWord(answer.output);
-  if (word === null) {
-    showCardFailure("查到的释义无法解析");
-    return;
-  }
-  rememberCard(cacheKey(target, term), word);
-  renderCard(word);
-  if (state.detectedSource === "" && word.source !== "") {
-    state.detectedSource = word.source;
-    state.detectedTarget = word.target;
+  renderCard(answer.word);
+  if (state.detectedSource === "" && answer.word.source !== "") {
+    state.detectedSource = answer.word.source;
+    state.detectedTarget = answer.word.target;
     refreshHint();
   }
 }
@@ -1060,6 +1103,122 @@ function closeCard(): void {
   }
 }
 
+/**
+ * refreshGlossary draws the key-word batch in the margin beside the column.
+ * The batch is a random draw among the entry's strongest words, so 换一批
+ * shows another side of the same text; an entry whose words the dictionary
+ * cannot take (Chinese, or nothing but stop words) leaves the margin quiet.
+ */
+function refreshGlossary(force = false): void {
+  glossaryEpoch += 1;
+  const epoch = glossaryEpoch;
+  if (renderedSource.trim() === "") {
+    glossary.hidden = true;
+    glossaryBatch = [];
+    glossaryText = "";
+    return;
+  }
+  // 编辑 closes the margin but keeps its batch: coming back to 预览 shows the
+  // same words instead of drawing a new lot.
+  if (pageView !== "preview") {
+    glossary.hidden = true;
+    return;
+  }
+  const reuse = !force && glossaryText === renderedSource && glossaryBatch.length > 0;
+  const terms = reuse ? glossaryBatch : glossaryTerms(renderedSource, GLOSSARY_SIZE);
+  glossaryText = renderedSource;
+  glossaryBatch = terms;
+  if (terms.length < 3) {
+    glossary.hidden = true;
+    return;
+  }
+  glossary.hidden = false;
+  glossaryMore.hidden = keywordCandidates(renderedSource).length <= GLOSSARY_SIZE;
+  glossaryList.replaceChildren();
+  const rows: Array<{ term: string; node: HTMLButtonElement }> = [];
+  for (const term of terms) {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.className = "glossary-row";
+    node.dataset.state = "pending";
+    const head = document.createElement("span");
+    head.className = "glossary-row-head";
+    const name = document.createElement("span");
+    name.className = "glossary-term";
+    name.textContent = term;
+    const phonetic = document.createElement("span");
+    phonetic.className = "glossary-phonetic";
+    head.append(name, phonetic);
+    const meaning = document.createElement("span");
+    meaning.className = "glossary-meaning";
+    meaning.textContent = "查询中…";
+    node.append(head, meaning);
+    node.addEventListener("click", () => openGlossaryWord(node, term));
+    glossaryList.append(node);
+    rows.push({ term, node });
+  }
+  void fillGlossary(rows, epoch);
+}
+
+/** fillGlossary fetches the batch, two lookups at a time, in drawn order. */
+async function fillGlossary(
+  rows: Array<{ term: string; node: HTMLButtonElement }>,
+  epoch: number,
+): Promise<void> {
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const row = rows[next];
+      next += 1;
+      if (row === undefined) return;
+      const answer = await fetchWord(row.term);
+      if (epoch !== glossaryEpoch) return;
+      drawGlossaryRow(row.node, answer);
+    }
+  };
+  const workers = Math.min(GLOSSARY_CONCURRENCY, rows.length);
+  await Promise.all(Array.from({ length: workers }, worker));
+}
+
+function drawGlossaryRow(node: HTMLButtonElement, answer: WordAnswer): void {
+  const phonetic = node.querySelector<HTMLElement>(".glossary-phonetic");
+  const meaning = node.querySelector<HTMLElement>(".glossary-meaning");
+  if (phonetic === null || meaning === null) return;
+  if ("error" in answer) {
+    node.dataset.state = "failed";
+    meaning.textContent = "词典未收录";
+    node.title = answer.error;
+    return;
+  }
+  const word = answer.word;
+  node.dataset.state = "done";
+  const reading = word.phonetics[0]?.value ?? word.translit;
+  phonetic.textContent = reading === "" ? "" : `/${reading}/`;
+  const senses = word.translation !== ""
+    ? word.translation
+    : word.entries.flatMap((entry) => entry.terms).slice(0, 3).join(" · ");
+  meaning.textContent = senses === "" ? "—" : senses;
+  node.title = word.dictionary === "" ? word.term : `${word.term} · ${word.dictionary}`;
+}
+
+/** openGlossaryWord opens the same card the text opens, anchored to its row. */
+function openGlossaryWord(node: HTMLElement, term: string): void {
+  if (activeWord !== null) {
+    delete activeWord.dataset.active;
+    activeWord = null;
+  }
+  state.openTerm = term;
+  state.anchor = node.getBoundingClientRect();
+  showCardLoading(term);
+  placeCard(state.anchor);
+  const cached = state.cards.get(cacheKey(state.target, term));
+  if (cached !== undefined) {
+    renderCard(cached);
+    return;
+  }
+  void lookupWord(term);
+}
+
 function updateSourceCount(): void {
   const count = [...sourceInput.value.replace(/\s/g, "")].length;
   sourceCount.textContent = `${count} 字`;
@@ -1089,6 +1248,10 @@ translateButton.addEventListener("click", toggleTranslation);
 copyButton.addEventListener("click", copyTranslation);
 viewButton.addEventListener("click", () => {
   applyView(pageView === "edit" ? "preview" : "edit");
+});
+
+glossaryMore.addEventListener("click", () => {
+  refreshGlossary(true);
 });
 
 sourceInput.addEventListener("input", () => {

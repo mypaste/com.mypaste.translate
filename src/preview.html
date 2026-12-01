@@ -292,16 +292,108 @@
   }
   /* The column is measured, not stretched: at 640 px a source line holds
      roughly 77 Latin or 41 CJK characters, and the eye can follow a line from
-     its left edge back without losing the start. A window this page fills is
-     1000 px wide, so the column centres and the margins carry the air. */
+     its left edge back without losing the start. It keeps the left edge even
+     in a window this page fills; the margin it leaves over is the glossary's.
+     A reading column and a keyword margin are two columns; 编辑's panes are
+     the workbench's own grid, so this applies to 预览 only. */
+  body:not([data-view="edit"]) .reader {
+    display: grid;
+    grid-template-columns: minmax(0, 640px) minmax(0, 264px);
+    column-gap: 40px;
+    justify-content: space-between;
+    align-items: start;
+  }
+  body:not([data-view="edit"]) .empty { grid-column: 1 / -1; }
   .blocks {
     display: flex;
     flex-direction: column;
     gap: 30px;
     width: 100%;
     max-width: 640px;
-    margin: 0 auto;
+    margin: 0;
   }
+  /* The glossary is the margin's one owner: a quiet list, hairlines and no
+     fill of its own, so it explains the entry without competing with it. */
+  .glossary {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    align-self: start;
+    min-width: 0;
+    font-size: 12.5px;
+  }
+  .glossary[hidden] { display: none; }
+  .glossary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 30px;
+    border-bottom: 1px solid var(--line);
+  }
+  .glossary-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: color-mix(in srgb, var(--ink) 58%, var(--bg));
+  }
+  .glossary-more {
+    padding: 3px 6px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: none;
+    font-size: 11.5px;
+    color: color-mix(in srgb, var(--ink) 52%, var(--bg));
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .glossary-more:hover { background: var(--hover); color: var(--ink); }
+  .glossary-list { display: flex; flex-direction: column; }
+  .glossary-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 8px 6px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: none;
+    text-align: left;
+    transition: background-color 120ms ease;
+  }
+  .glossary-row:first-child { border-top: 0; }
+  .glossary-row:hover { background: var(--hover); }
+  .glossary-row-head {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    min-width: 0;
+  }
+  .glossary-term {
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .glossary-phonetic {
+    font-size: 11.5px;
+    color: color-mix(in srgb, var(--ink) 52%, var(--bg));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .glossary-meaning {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: color-mix(in srgb, var(--ink) 72%, var(--bg));
+    overflow-wrap: anywhere;
+  }
+  .glossary-row[data-state="pending"] .glossary-meaning,
+  .glossary-row[data-state="failed"] .glossary-meaning { opacity: 0.45; }
   /* 预览 is the immersive read: one paragraph of source, its translation on
      the lines beneath, pair after pair. The two share one left edge — the
      translation does not indent — and a marginal accent rail marks it aside
@@ -593,6 +685,10 @@
     .cluster { flex: 1 1 auto; min-width: 0; }
     .slot { flex: 1 1 0; min-width: 0; }
     .slot select { width: 100%; max-width: none; padding-right: 20px; }
+    /* A window this narrow belongs to the text: the column takes the width
+       and the margin closes. */
+    body:not([data-view="edit"]) .reader { grid-template-columns: minmax(0, 1fr); }
+    .glossary { display: none; }
   }
   @media (max-width: 760px) {
     body[data-view="edit"] .workbench {
@@ -669,6 +765,14 @@
       <span id="result-label" class="source-label result-label">译文</span>
       <div id="empty" class="empty" hidden></div>
       <div id="blocks" class="blocks"></div>
+      <aside id="glossary" class="glossary" aria-label="重点词" hidden>
+        <div class="glossary-head">
+          <span class="glossary-label">重点词</span>
+          <button id="glossary-more" class="glossary-more" type="button"
+                  title="从这条原文里另抽一批词">换一批</button>
+        </div>
+        <div id="glossary-list" class="glossary-list"></div>
+      </aside>
     </main>
   </div>
   <footer class="statusbar">
