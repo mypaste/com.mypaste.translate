@@ -49,6 +49,12 @@ The generated `preview.html` and `dist/` are intentionally ignored; edit `src/pr
 - `src/internal/provider`: the Google, Bilibili, MyMemory, DeepSeek and compatible-service providers behind one closed list, the chat exchange they share, plus the Youdao dictionary that fills a word card.
 - `src/internal/host`: this package's side of the host line protocol.
 
+## 致谢
+
+译文来自这些公开服务，按页面顶部的选择请求：Google 翻译（https://translate.googleapis.com）、MyMemory（https://api.mymemory.translated.net）、B 站 Index-Translate（https://index-translate.bilibili.com）、DeepSeek（https://api.deepseek.com）；音标与词性来自有道词典（https://dict.youdao.com）。OpenAI / Claude 兼容服务的地址由你填写。扩展本身不含这些服务的代码。
+
+窗口、主题与剪贴板由 MyPaste 宿主提供：https://github.com/mypaste 。
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
